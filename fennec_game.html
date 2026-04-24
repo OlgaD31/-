@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Лисёнок-фенек: Бесконечный бег</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            font-family: 'Arial', sans-serif;
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        #gameContainer {
+            position: relative;
+            width: 800px;
+            height: 400px;
+            max-width: 100%;
+            max-height: 100vh;
+        }
+
+        #gameCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+            border-radius: 10px;
+            box-shadow: 0 10px 30px rgba(0,0,0,0.3);
+        }
+
+        #ui {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            color: white;
+            font-size: 20px;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+
+        #score {
+            font-weight: bold;
+            font-size: 24px;
+        }
+
+        #restartBtn {
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 15px 40px;
+            font-size: 24px;
+            background: linear-gradient(135deg, #f093fb 0%, #f5576c 100%);
+            color: white;
+            border: none;
+            border-radius: 30px;
+            cursor: pointer;
+            display: none;
+            box-shadow: 0 5px 20px rgba(0,0,0,0.3);
+            transition: transform 0.2s;
+            z-index: 20;
+        }
+
+        #restartBtn:hover {
+            transform: translate(-50%, -50%) scale(1.1);
+        }
+
+        #gameOver {
+            position: absolute;
+            top: 30%;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 3px 3px 6px rgba(0,0,0,0.5);
+            display: none;
+            z-index: 15;
+        }
+
+        #startMessage {
+            position: absolute;
+            bottom: 20px;
+            left: 50%;
+            transform: translateX(-50%);
+            color: white;
+            font-size: 16px;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            z-index: 10;
+        }
+    </style>
+</head>
+<body>
+    <div id="gameContainer">
+        <canvas id="gameCanvas"></canvas>
+        <div id="ui">
+            <div>Монеты: <span id="score">0</span></div>
+            <div>Скорость: <span id="speed">1.0</span>x</div>
+        </div>
+        <div id="gameOver">ИГРА ОКОНЧЕНА!</div>
+        <button id="restartBtn">Заново</button>
+        <div id="startMessage">Нажмите пробел или коснитесь экрана для прыжка</div>
+    </div>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreElement = document.getElementById('score');
+        const speedElement = document.getElementById('speed');
+        const restartBtn = document.getElementById('restartBtn');
+        const gameOverText = document.getElementById('gameOver');
+        const startMessage = document.getElementById('startMessage');
+
+        // Set canvas size
+        function resizeCanvas() {
+            const container = document.getElementById('gameContainer');
+            canvas.width = container.clientWidth;
+            canvas.height = container.clientHeight;
+        }
+        resizeCanvas();
+        window.addEventListener('resize', resizeCanvas);
+
+        // Audio context for sound effects
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        let audioCtx = null;
+
+        function initAudio() {
+            if (!audioCtx) {
+                audioCtx = new AudioContext();
+            }
+        }
+
+        function playCoinSound() {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sine';
+            oscillator.frequency.setValueAtTime(800, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(1200, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.3);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.3);
+        }
+
+        function playBasketSound() {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'triangle';
+            oscillator.frequency.setValueAtTime(600, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(1000, audioCtx.currentTime + 0.15);
+            gainNode.gain.setValueAtTime(0.4, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.4);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.4);
+        }
+
+        function playJumpSound() {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'square';
+            oscillator.frequency.setValueAtTime(300, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(500, audioCtx.currentTime + 0.1);
+            gainNode.gain.setValueAtTime(0.2, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.2);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.2);
+        }
+
+        function playDeathSound() {
+            if (!audioCtx) return;
+            const oscillator = audioCtx.createOscillator();
+            const gainNode = audioCtx.createGain();
+            oscillator.connect(gainNode);
+            gainNode.connect(audioCtx.destination);
+            oscillator.type = 'sawtooth';
+            oscillator.frequency.setValueAtTime(400, audioCtx.currentTime);
+            oscillator.frequency.exponentialRampToValueAtTime(100, audioCtx.currentTime + 0.5);
+            gainNode.gain.setValueAtTime(0.3, audioCtx.currentTime);
+            gainNode.gain.exponentialRampToValueAtTime(0.01, audioCtx.currentTime + 0.5);
+            oscillator.start(audioCtx.currentTime);
+            oscillator.stop(audioCtx.currentTime + 0.5);
+        }
+
+        // Game state
+        let gameState = {
+            score: 0,
+            speed: 1.0,
+            baseSpeed: 3,
+            isRunning: true,
+            platformCount: 0,
+            coinsCollected: 0
+        };
+
+        // Fox character
+        const fox = {
+            x: 100,
+            y: 0,
+            width: 50,
+            height: 40,
+            velocityY: 0,
+            gravity: 0.6,
+            jumpForce: -13, // Чуть увеличил силу прыжка для запаса
+            isJumping: false,
+            legAngle: 0,
+            legDirection: 1,
+
+            draw: function() {
+                ctx.save();
+                ctx.translate(this.x, this.y);
+
+                // Body (orange)
+                ctx.fillStyle = '#FF8C00';
+                ctx.beginPath();
+                ctx.ellipse(25, 25, 20, 12, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Head
+                ctx.beginPath();
+                ctx.ellipse(42, 18, 12, 10, 0, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Big ears (characteristic of fennec fox)
+                ctx.fillStyle = '#FFA500';
+                ctx.beginPath();
+                ctx.moveTo(38, 12);
+                ctx.lineTo(35, -5);
+                ctx.lineTo(42, 10);
+                ctx.fill();
+
+                ctx.beginPath();
+                ctx.moveTo(44, 12);
+                ctx.lineTo(47, -5);
+                ctx.lineTo(48, 10);
+                ctx.fill();
+
+                // Eye
+                ctx.fillStyle = '#000';
+                ctx.beginPath();
+                ctx.arc(45, 16, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Nose
+                ctx.beginPath();
+                ctx.arc(50, 18, 2, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tail (fluffy)
+                ctx.fillStyle = '#FF8C00';
+                ctx.beginPath();
+                ctx.ellipse(5, 28, 12, 6, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Tail tip (white)
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.ellipse(-3, 26, 4, 3, -0.3, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Legs (animated)
+                ctx.fillStyle = '#FF8C00';
+                const legOffset = Math.sin(this.legAngle) * 5;
+
+                // Front legs
+                ctx.fillRect(35 + legOffset, 32, 4, 10);
+                ctx.fillRect(30 - legOffset, 32, 4, 10);
+
+                // Back legs
+                ctx.fillRect(15 - legOffset, 32, 4, 10);
+                ctx.fillRect(10 + legOffset, 32, 4, 10);
+
+                ctx.restore();
+
+                // Animate legs when running
+                if (this.isRunning !== false) {
+                    this.legAngle += 0.3 * this.legDirection * (gameState.speed * 0.5);
+                    if (this.legAngle > Math.PI) {
+                        this.legAngle = -Math.PI;
+                    }
+                }
+            },
+
+            jump: function() {
+                if (!this.isJumping) {
+                    this.velocityY = this.jumpForce;
+                    this.isJumping = true;
+                    playJumpSound();
+                }
+            },
+
+            update: function() {
+                this.velocityY += this.gravity;
+                this.y += this.velocityY;
+
+                // Check if fell off screen
+                if (this.y > canvas.height) {
+                    gameOver();
+                }
+            }
+        };
+
+        // Platforms
+        let platforms = [];
+
+        class Platform {
+            constructor(x, y, width, hasBasket = false, hasEnemy = false) {
+                this.x = x;
+                this.y = y;
+                this.width = width;
+                this.height = 20;
+                this.hasBasket = hasBasket;
+                this.hasEnemy = hasEnemy;
+                this.basketCollected = false;
+                this.enemyCollected = false;
+            }
+
+            draw() {
+                // Platform
+                ctx.fillStyle = '#8B4513';
+                ctx.fillRect(this.x, this.y, this.width, this.height);
+
+                // Grass on top
+                ctx.fillStyle = '#228B22';
+                ctx.fillRect(this.x, this.y, this.width, 5);
+
+                // Basket with coins
+                if (this.hasBasket && !this.basketCollected) {
+                    ctx.fillStyle = '#8B4513';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2, this.y - 15, 12, Math.PI, 0);
+                    ctx.fillRect(this.x + this.width / 2 - 12, this.y - 15, 24, 8);
+                    ctx.fill();
+
+                    // Coins in basket
+                    ctx.fillStyle = '#FFD700';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 - 6, this.y - 18, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2, this.y - 20, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 + 6, this.y - 18, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+
+                // Enemy
+                if (this.hasEnemy && !this.enemyCollected) {
+                    ctx.fillStyle = '#8B0000';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2, this.y - 10, 12, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    // Angry eyes
+                    ctx.fillStyle = '#FFF';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 - 4, this.y - 12, 3, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 + 4, this.y - 12, 3, 0, Math.PI * 2);
+                    ctx.fill();
+
+                    ctx.fillStyle = '#000';
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 - 4, this.y - 12, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                    ctx.beginPath();
+                    ctx.arc(this.x + this.width / 2 + 4, this.y - 12, 1.5, 0, Math.PI * 2);
+                    ctx.fill();
+                }
+            }
+
+            update() {
+                this.x -= gameState.baseSpeed * gameState.speed;
+            }
+        }
+
+        // Coins
+        let coins = [];
+
+        class Coin {
+            constructor(x, y) {
+                this.x = x;
+                this.y = y;
+                this.radius = 8;
+                this.collected = false;
+                this.rotation = 0;
+            }
+
+            draw() {
+                if (this.collected) return;
+
+                ctx.save();
+                ctx.translate(this.x, this.y);
+                ctx.rotate(this.rotation);
+
+                // Coin
+                ctx.fillStyle = '#FFD700';
+                ctx.beginPath();
+                ctx.arc(0, 0, this.radius, 0, Math.PI * 2);
+                ctx.fill();
+
+                // Shine
+                ctx.fillStyle = '#FFF';
+                ctx.beginPath();
+                ctx.arc(-2, -2, 3, 0, Math.PI * 2);
+                ctx.fill();
+
+                ctx.restore();
+
+                this.rotation += 0.05;
+            }
+
+            update() {
+                this.x -= gameState.baseSpeed * gameState.speed;
+            }
+        }
+
+        // Floating text
+        let floatingTexts = [];
+
+        class FloatingText {
+            constructor(x, y, text, color = '#FFD700') {
+                this.x = x;
+                this.y = y;
+                this.text = text;
+                this.color = color;
+                this.alpha = 1;
+                this.velocityY = -2;
+            }
+
+            draw() {
+                ctx.save();
+                ctx.globalAlpha = this.alpha;
+                ctx.fillStyle = this.color;
+                ctx.font = 'bold 24px Arial';
+                ctx.fillText(this.text, this.x, this.y);
+                ctx.restore();
+            }
+
+            update() {
+                this.y += this.velocityY;
+                this.alpha -= 0.02;
+            }
+
+            isDead() {
+                return this.alpha <= 0;
+            }
+        }
+
+        // Initialize first platform
+        function initPlatforms() {
+            platforms = [];
+            coins = [];
+            const groundLevel = canvas.height - 80;
+            platforms.push(new Platform(0, groundLevel, canvas.width));
+            gameState.platformCount = 1;
+        }
+
+        // Generate new platform
+        function generatePlatform() {
+            const lastPlatform = platforms[platforms.length - 1];
+
+            // Only generate if last platform is visible
+            if (lastPlatform.x + lastPlatform.width > canvas.width - 100) {
+                
+                // РАСЧЕТ БЕЗОПАСНОГО РАЗРЫВА
+                // Максимальная длина прыжка примерно = (jumpForce^2 / gravity) * speed_factor
+                // При наших параметрах (13^2 / 0.6) * ~0.8 ≈ 225 пикселей в идеале.
+                // С учетом скорости движения платформ и запаса, ставим лимит 140 пикселей.
+                // Это гарантирует, что даже при высокой скорости игры прыжок возможен.
+                const maxSafeGap = 140; 
+                const minSafeGap = 60;
+                
+                const gap = minSafeGap + Math.random() * (maxSafeGap - minSafeGap);
+                
+                const minWidth = 120; // Платформа должна быть достаточно широкой для приземления
+                const maxWidth = 300;
+                const width = minWidth + Math.random() * (maxWidth - minWidth);
+
+                const minHeight = canvas.height - 120;
+                const maxHeight = canvas.height - 50;
+                const y = minHeight + Math.random() * (maxHeight - minHeight);
+
+                gameState.platformCount++;
+
+                // Every 5th platform has a basket
+                const hasBasket = gameState.platformCount % 5 === 0;
+
+                // Some platforms have enemies (not the ones with baskets)
+                const hasEnemy = !hasBasket && gameState.platformCount % 3 === 0 && gameState.platformCount > 3;
+
+                const platform = new Platform(lastPlatform.x + lastPlatform.width + gap, y, width, hasBasket, hasEnemy);
+                platforms.push(platform);
+
+                // Add some coins on the platform
+                if (!hasBasket) {
+                    const numCoins = 1 + Math.floor(Math.random() * 3);
+                    for (let i = 0; i < numCoins; i++) {
+                        const coinX = platform.x + 30 + i * 40;
+                        const coinY = platform.y - 20;
+                        // Проверка, чтобы монеты не улетали за край платформы
+                        if (coinX < platform.x + platform.width - 10) {
+                            coins.push(new Coin(coinX, coinY));
+                        }
+                    }
+                }
+            }
+        }
+
+        // Remove old platforms
+        function cleanupPlatforms() {
+            platforms = platforms.filter(p => p.x + p.width > -100);
+            coins = coins.filter(c => c.x > -50);
+        }
+
+        // Check collisions
+        function checkCollisions() {
+            // Fox with platforms
+            fox.isJumping = true;
+
+            for (const platform of platforms) {
+                // Check if fox is above platform and falling
+                // Добавлен небольшой допуск по Y для надежного приземления
+                if (fox.y + fox.height >= platform.y &&
+                    fox.y + fox.height <= platform.y + platform.height + 20 &&
+                    fox.x + fox.width > platform.x + 5 && // Чуть строже по краям
+                    fox.x < platform.x + platform.width - 5 &&
+                    fox.velocityY >= 0) {
+
+                    fox.y = platform.y - fox.height;
+                    fox.velocityY = 0;
+                    fox.isJumping = false;
+                }
+
+                // Check collision with basket
+                if (platform.hasBasket && !platform.basketCollected) {
+                    const basketX = platform.x + platform.width / 2;
+                    const basketY = platform.y - 15;
+                    const dist = Math.sqrt((fox.x + fox.width/2 - basketX) ** 2 + (fox.y + fox.height/2 - basketY) ** 2);
+
+                    if (dist < 40) {
+                        platform.basketCollected = true;
+                        gameState.score += 3;
+                        gameState.coinsCollected += 3;
+                        scoreElement.textContent = gameState.score;
+                        floatingTexts.push(new FloatingText(basketX, basketY, '+3'));
+                        playBasketSound();
+                        checkSpeedIncrease();
+                    }
+                }
+
+                // Check collision with enemy
+                if (platform.hasEnemy && !platform.enemyCollected) {
+                    const enemyX = platform.x + platform.width / 2;
+                    const enemyY = platform.y - 10;
+                    const dist = Math.sqrt((fox.x + fox.width/2 - enemyX) ** 2 + (fox.y + fox.height/2 - enemyY) ** 2);
+
+                    if (dist < 30) {
+                        gameOver();
+                    }
+                }
+            }
+
+            // Fox with coins
+            for (const coin of coins) {
+                if (!coin.collected) {
+                    const dist = Math.sqrt((fox.x + fox.width/2 - coin.x) ** 2 + (fox.y + fox.height/2 - coin.y) ** 2);
+
+                    if (dist < fox.width / 2 + coin.radius) {
+                        coin.collected = true;
+                        gameState.score++;
+                        gameState.coinsCollected++;
+                        scoreElement.textContent = gameState.score;
+                        floatingTexts.push(new FloatingText(coin.x, coin.y, '+1'));
+                        playCoinSound();
+                        checkSpeedIncrease();
+                    }
+                }
+            }
+        }
+
+        // Increase speed every 10 coins
+        function checkSpeedIncrease() {
+            const newSpeed = 1.0 + Math.floor(gameState.coinsCollected / 10) * 0.15;
+            if (newSpeed > gameState.speed) {
+                gameState.speed = newSpeed;
+                speedElement.textContent = gameState.speed.toFixed(1);
+            }
+        }
+
+        // Game over
+        function gameOver() {
+            gameState.isRunning = false;
+            gameOverText.style.display = 'block';
+            restartBtn.style.display = 'block';
+            startMessage.style.display = 'none';
+            playDeathSound();
+        }
+
+        // Reset game
+        function resetGame() {
+            gameState = {
+                score: 0,
+                speed: 1.0,
+                baseSpeed: 3,
+                isRunning: true,
+                platformCount: 0,
+                coinsCollected: 0
+            };
+
+            fox.y = 0;
+            fox.velocityY = 0;
+            fox.isJumping = false;
+
+            scoreElement.textContent = '0';
+            speedElement.textContent = '1.0';
+            gameOverText.style.display = 'none';
+            restartBtn.style.display = 'none';
+            startMessage.style.display = 'block';
+            floatingTexts = [];
+
+            initPlatforms();
+        }
+
+        // Main game loop
+        function gameLoop() {
+            // Clear canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw background gradient
+            const gradient = ctx.createLinearGradient(0, 0, 0, canvas.height);
+            gradient.addColorStop(0, '#87CEEB');
+            gradient.addColorStop(1, '#E0F6FF');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if (gameState.isRunning) {
+                // Generate new platforms
+                generatePlatform();
+
+                // Update and draw platforms
+                for (const platform of platforms) {
+                    platform.update();
+                    platform.draw();
+                }
+
+                // Update and draw coins
+                for (const coin of coins) {
+                    coin.update();
+                    coin.draw();
+                }
+
+                // Update fox
+                fox.update();
+                fox.draw();
+
+                // Check collisions
+                checkCollisions();
+
+                // Cleanup old objects
+                cleanupPlatforms();
+            } else {
+                // Draw static scene when game over
+                for (const platform of platforms) {
+                    platform.draw();
+                }
+                for (const coin of coins) {
+                    coin.draw();
+                }
+                fox.draw();
+            }
+
+            // Update and draw floating texts
+            floatingTexts = floatingTexts.filter(t => !t.isDead());
+            for (const text of floatingTexts) {
+                text.update();
+                text.draw();
+            }
+
+            requestAnimationFrame(gameLoop);
+        }
+
+        // Input handling
+        function handleInput(e) {
+            if (e.type === 'keydown' && e.code !== 'Space') return;
+            if (e.type !== 'keydown') e.preventDefault();
+
+            initAudio();
+
+            if (gameState.isRunning) {
+                fox.jump();
+                startMessage.style.display = 'none';
+            }
+        }
+
+        // Event listeners
+        document.addEventListener('keydown', handleInput);
+        canvas.addEventListener('touchstart', handleInput);
+        canvas.addEventListener('mousedown', handleInput);
+        restartBtn.addEventListener('click', resetGame);
+
+        // Start game
+        initPlatforms();
+        fox.y = canvas.height - 150;
+        gameLoop();
+    </script>
+</body>
+</html>
